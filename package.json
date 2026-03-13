@@ -1,0 +1,18 @@
+{
+  "name": "expp-monorepo",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "dev:all": "bun run scripts/dev-all.ts",
+    "dev:frontend": "bun --cwd frontend run dev",
+    "dev:backend": "bun --cwd backend run dev",
+    "install:all": "npm install --prefix backend && npm install --prefix frontend",
+    "build": "npm run build --prefix frontend && npm run build --prefix backend",
+    "start": "node backend/dist/index.js",
+    "start:replit": "npm run install:all && npm run build && npm run start"
+  }
+}

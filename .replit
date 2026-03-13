@@ -1,0 +1,13 @@
+run = "npm run start:replit"
+entrypoint = "backend/src/index.ts"
+
+[nix]
+channel = "stable-24_05"
+
+[deployment]
+build = ["sh", "-c", "npm run install:all && npm run build"]
+run = ["sh", "-c", "npm run start"]
+
+[[ports]]
+localPort = 3000
+externalPort = 80
