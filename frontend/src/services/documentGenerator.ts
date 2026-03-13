@@ -1,11 +1,12 @@
-// src/services/documentGenerator.ts
+﻿// src/services/documentGenerator.ts
 
-// ---------- PDF (БРАУЗЕР) ----------
+// ---------- PDF (Ð‘Ð ÐÐ£Ð—Ð•Ð ) ----------
 import { jsPDF } from 'jspdf';
 import katex from 'katex';
 import { toPng } from 'html-to-image';
+import { Document, HeadingLevel, Packer, Paragraph } from 'docx';
 
-// Твой тип задачи
+// Ð¢Ð²Ð¾Ð¹ Ñ‚Ð¸Ð¿ Ð·Ð°Ð´Ð°Ñ‡Ð¸
 import type { Question } from '../types/exam';
 
 export interface DocumentOptions {
@@ -20,22 +21,22 @@ type Token =
 
 const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
 
-// ---------- УТИЛИТЫ ----------
+// ---------- Ð£Ð¢Ð˜Ð›Ð˜Ð¢Ð« ----------
 
-/** Нормализуем \(...\), \[...\], $$..$$ в вид, который стабильно ест Pandoc */
+/** ÐÐ¾Ñ€Ð¼Ð°Ð»Ð¸Ð·ÑƒÐµÐ¼ \(...\), \[...\], $$..$$ Ð² Ð²Ð¸Ð´, ÐºÐ¾Ñ‚Ð¾Ñ€Ñ‹Ð¹ ÑÑ‚Ð°Ð±Ð¸Ð»ÑŒÐ½Ð¾ ÐµÑÑ‚ Pandoc */
 const normalizeMathForPandoc = (s: string) =>
   s
     .replace(/\\\(([\s\S]*?)\\\)/g, '$$$1$$') // \(..\) -> $..$
     .replace(/\\\[([\s\S]*?)\\\]/g, '$$$$\n$1\n$$$$'); // \[..\] -> $$..$$
 
-/** KaTeX (HTML) → PNG dataURL (для jsPDF). Только в браузере. */
+/** KaTeX (HTML) â†’ PNG dataURL (Ð´Ð»Ñ jsPDF). Ð¢Ð¾Ð»ÑŒÐºÐ¾ Ð² Ð±Ñ€Ð°ÑƒÐ·ÐµÑ€Ðµ. */
 async function renderLatexToPngDataUrl(latex: string, displayMode = false): Promise<string> {
   if (!isBrowser) {
-    throw new Error('renderLatexToPngDataUrl должен вызываться в браузере');
+    throw new Error('renderLatexToPngDataUrl Ð´Ð¾Ð»Ð¶ÐµÐ½ Ð²Ñ‹Ð·Ñ‹Ð²Ð°Ñ‚ÑŒÑÑ Ð² Ð±Ñ€Ð°ÑƒÐ·ÐµÑ€Ðµ');
   }
 
   const html = katex.renderToString(latex, {
-    output: 'html', // допустимые значения типов у KaTeX: 'html' | 'mathml' | 'htmlAndMathml'
+    output: 'html', // Ð´Ð¾Ð¿ÑƒÑÑ‚Ð¸Ð¼Ñ‹Ðµ Ð·Ð½Ð°Ñ‡ÐµÐ½Ð¸Ñ Ñ‚Ð¸Ð¿Ð¾Ð² Ñƒ KaTeX: 'html' | 'mathml' | 'htmlAndMathml'
     displayMode,
     throwOnError: false,
     strict: 'warn',
@@ -62,14 +63,14 @@ async function renderLatexToPngDataUrl(latex: string, displayMode = false): Prom
   }
 }
 
-/** Разбиваем текст на последовательность токенов: обычный текст и PNG-формулы */
+/** Ð Ð°Ð·Ð±Ð¸Ð²Ð°ÐµÐ¼ Ñ‚ÐµÐºÑÑ‚ Ð½Ð° Ð¿Ð¾ÑÐ»ÐµÐ´Ð¾Ð²Ð°Ñ‚ÐµÐ»ÑŒÐ½Ð¾ÑÑ‚ÑŒ Ñ‚Ð¾ÐºÐµÐ½Ð¾Ð²: Ð¾Ð±Ñ‹Ñ‡Ð½Ñ‹Ð¹ Ñ‚ÐµÐºÑÑ‚ Ð¸ PNG-Ñ„Ð¾Ñ€Ð¼ÑƒÐ»Ñ‹ */
 async function tokenizeRichMath(text: string): Promise<Token[]> {
   if (!isBrowser) {
-    // В серверном окружении вернём просто текст (PDF не генерим на сервере)
+    // Ð’ ÑÐµÑ€Ð²ÐµÑ€Ð½Ð¾Ð¼ Ð¾ÐºÑ€ÑƒÐ¶ÐµÐ½Ð¸Ð¸ Ð²ÐµÑ€Ð½Ñ‘Ð¼ Ð¿Ñ€Ð¾ÑÑ‚Ð¾ Ñ‚ÐµÐºÑÑ‚ (PDF Ð½Ðµ Ð³ÐµÐ½ÐµÑ€Ð¸Ð¼ Ð½Ð° ÑÐµÑ€Ð²ÐµÑ€Ðµ)
     return [{ type: 'text', text }];
   }
 
-  // Поддержим $$..$$ как эквивалент \[..\]
+  // ÐŸÐ¾Ð´Ð´ÐµÑ€Ð¶Ð¸Ð¼ $$..$$ ÐºÐ°Ðº ÑÐºÐ²Ð¸Ð²Ð°Ð»ÐµÐ½Ñ‚ \[..\]
   let src = text.replace(/\$\$([\s\S]*?)\$\$/g, '\\[$1\\]');
 
   const blockRe = /\\\[([\s\S]*?)\\\]/g; // \[ .. \]
@@ -79,7 +80,7 @@ async function tokenizeRichMath(text: string): Promise<Token[]> {
   let cursor = 0;
   let m: RegExpExecArray | null;
 
-  // Сначала вырезаем блоки \[...\]
+  // Ð¡Ð½Ð°Ñ‡Ð°Ð»Ð° Ð²Ñ‹Ñ€ÐµÐ·Ð°ÐµÐ¼ Ð±Ð»Ð¾ÐºÐ¸ \[...\]
   while ((m = blockRe.exec(src)) !== null) {
     const [full, body] = m;
     const start = m.index;
@@ -110,7 +111,7 @@ async function tokenizeRichMath(text: string): Promise<Token[]> {
   }
 }
 
-// Простые настройки места для ответов (как у тебя)
+// ÐŸÑ€Ð¾ÑÑ‚Ñ‹Ðµ Ð½Ð°ÑÑ‚Ñ€Ð¾Ð¹ÐºÐ¸ Ð¼ÐµÑÑ‚Ð° Ð´Ð»Ñ Ð¾Ñ‚Ð²ÐµÑ‚Ð¾Ð² (ÐºÐ°Ðº Ñƒ Ñ‚ÐµÐ±Ñ)
 const taskTypeConfigs: Record<
   string,
   { answerSpacing: number; includeAnswerBox: boolean; answerFormat?: string }
@@ -127,14 +128,14 @@ const taskTypeConfigs: Record<
   Matching: { answerSpacing: 30, includeAnswerBox: true },
 };
 
-// ---------- PDF: ГЕНЕРАЦИЯ (браузер, jsPDF + KaTeX PNG) ----------
+// ---------- PDF: Ð“Ð•ÐÐ•Ð ÐÐ¦Ð˜Ð¯ (Ð±Ñ€Ð°ÑƒÐ·ÐµÑ€, jsPDF + KaTeX PNG) ----------
 export async function generatePDF(
   tasks: Question[],
   options: DocumentOptions,
   title: string = 'Task Sheet'
 ): Promise<Blob> {
   if (!isBrowser) {
-    throw new Error('generatePDF рассчитан на браузер (использует canvas/html-to-image).');
+    throw new Error('generatePDF Ñ€Ð°ÑÑÑ‡Ð¸Ñ‚Ð°Ð½ Ð½Ð° Ð±Ñ€Ð°ÑƒÐ·ÐµÑ€ (Ð¸ÑÐ¿Ð¾Ð»ÑŒÐ·ÑƒÐµÑ‚ canvas/html-to-image).');
   }
 
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
@@ -151,7 +152,7 @@ export async function generatePDF(
     }
   };
 
-  // Заголовок
+  // Ð—Ð°Ð³Ð¾Ð»Ð¾Ð²Ð¾Ðº
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
   doc.text(title, pageWidth / 2, y, { align: 'center' });
@@ -161,7 +162,7 @@ export async function generatePDF(
     const t = tasks[i];
     const cfg = taskTypeConfigs[t.type] ?? { answerSpacing: 20, includeAnswerBox: false };
 
-    // Текст задания + формулы
+    // Ð¢ÐµÐºÑÑ‚ Ð·Ð°Ð´Ð°Ð½Ð¸Ñ + Ñ„Ð¾Ñ€Ð¼ÑƒÐ»Ñ‹
     const linePrefix = `${i + 1}. `;
     const tokens = await tokenizeRichMath(linePrefix + (t.text ?? ''));
 
@@ -179,8 +180,8 @@ export async function generatePDF(
           x = margin;
         }
       } else {
-        // картинка с формулой
-        // @ts-ignore — тип у jsPDF не всегда содержит getImageProperties
+        // ÐºÐ°Ñ€Ñ‚Ð¸Ð½ÐºÐ° Ñ Ñ„Ð¾Ñ€Ð¼ÑƒÐ»Ð¾Ð¹
+        // @ts-ignore â€” Ñ‚Ð¸Ð¿ Ñƒ jsPDF Ð½Ðµ Ð²ÑÐµÐ³Ð´Ð° ÑÐ¾Ð´ÐµÑ€Ð¶Ð¸Ñ‚ getImageProperties
         const imgProps = (doc as any).getImageProperties(token.dataUrl);
         const scale = Math.min(1, maxWidth / imgProps.width);
         const w = imgProps.width * scale;
@@ -193,7 +194,7 @@ export async function generatePDF(
     }
 
 
-    // Места для ответов (сохранена твоя логика в упрощённом виде)
+    // ÐœÐµÑÑ‚Ð° Ð´Ð»Ñ Ð¾Ñ‚Ð²ÐµÑ‚Ð¾Ð² (ÑÐ¾Ñ…Ñ€Ð°Ð½ÐµÐ½Ð° Ñ‚Ð²Ð¾Ñ Ð»Ð¾Ð³Ð¸ÐºÐ° Ð² ÑƒÐ¿Ñ€Ð¾Ñ‰Ñ‘Ð½Ð½Ð¾Ð¼ Ð²Ð¸Ð´Ðµ)
     if (options.includeAnswerSpaces && t.type.toLowerCase() !== 'multiple choice') {
       ensureSpace(10);
       if (cfg.answerFormat) {
@@ -281,7 +282,7 @@ export async function generatePDF(
     y += 10;
   }
 
-  // Раздел решений/ответов
+  // Ð Ð°Ð·Ð´ÐµÐ» Ñ€ÐµÑˆÐµÐ½Ð¸Ð¹/Ð¾Ñ‚Ð²ÐµÑ‚Ð¾Ð²
   if (options.includeSolutions || options.includeAnswers) {
     doc.addPage();
     y = margin;
@@ -299,9 +300,9 @@ export async function generatePDF(
       doc.text(`Task ${i + 1}:`, margin, y);
       y += 14;
 
-      // Краткий текст
+      // ÐšÑ€Ð°Ñ‚ÐºÐ¸Ð¹ Ñ‚ÐµÐºÑÑ‚
       if (t.text) {
-        const preview = t.text.length > 180 ? t.text.slice(0, 180) + '…' : t.text;
+        const preview = t.text.length > 180 ? t.text.slice(0, 180) + 'â€¦' : t.text;
         const toks = await tokenizeRichMath(preview);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(10);
@@ -393,9 +394,9 @@ export async function generatePDF(
   return doc.output('blob');
 }
 
-// ---------- DOCX (СЕРВЕР/Node) / или запрос к серверу из браузера ----------
+// ---------- DOCX (Ð¡Ð•Ð Ð’Ð•Ð /Node) / Ð¸Ð»Ð¸ Ð·Ð°Ð¿Ñ€Ð¾Ñ Ðº ÑÐµÑ€Ð²ÐµÑ€Ñƒ Ð¸Ð· Ð±Ñ€Ð°ÑƒÐ·ÐµÑ€Ð° ----------
 
-/** Сборка Markdown из массива задач (ничего не вырезаем — LaTeX остаётся как есть) */
+/** Ð¡Ð±Ð¾Ñ€ÐºÐ° Markdown Ð¸Ð· Ð¼Ð°ÑÑÐ¸Ð²Ð° Ð·Ð°Ð´Ð°Ñ‡ (Ð½Ð¸Ñ‡ÐµÐ³Ð¾ Ð½Ðµ Ð²Ñ‹Ñ€ÐµÐ·Ð°ÐµÐ¼ â€” LaTeX Ð¾ÑÑ‚Ð°Ñ‘Ñ‚ÑÑ ÐºÐ°Ðº ÐµÑÑ‚ÑŒ) */
 function tasksToMarkdown(tasks: Question[], options: DocumentOptions, title = 'Task Sheet'): string {
   const lines: string[] = [];
   lines.push(`# ${title}`, '');
@@ -428,9 +429,76 @@ function tasksToMarkdown(tasks: Question[], options: DocumentOptions, title = 'T
   return lines.join('\n');
 }
 
-/** Buffer → ArrayBuffer (для корректного Blob в среде Node)
- * Примечание: избегаем ссылки на тип Buffer, чтобы не требовать @types/node в браузерной сборке
+/** Buffer â†’ ArrayBuffer (Ð´Ð»Ñ ÐºÐ¾Ñ€Ñ€ÐµÐºÑ‚Ð½Ð¾Ð³Ð¾ Blob Ð² ÑÑ€ÐµÐ´Ðµ Node)
+ * ÐŸÑ€Ð¸Ð¼ÐµÑ‡Ð°Ð½Ð¸Ðµ: Ð¸Ð·Ð±ÐµÐ³Ð°ÐµÐ¼ ÑÑÑ‹Ð»ÐºÐ¸ Ð½Ð° Ñ‚Ð¸Ð¿ Buffer, Ñ‡Ñ‚Ð¾Ð±Ñ‹ Ð½Ðµ Ñ‚Ñ€ÐµÐ±Ð¾Ð²Ð°Ñ‚ÑŒ @types/node Ð² Ð±Ñ€Ð°ÑƒÐ·ÐµÑ€Ð½Ð¾Ð¹ ÑÐ±Ð¾Ñ€ÐºÐµ
  */
+function toPlainText(value: string): string {
+  return value
+    .replace(/\\\(([\s\S]*?)\\\)/g, '$1')
+    .replace(/\\\[([\s\S]*?)\\\]/g, '$1')
+    .replace(/\$\$([\s\S]*?)\$\$/g, '$1')
+    .replace(/\n{3,}/g, '\n\n');
+}
+
+async function generateDOCXInBrowser(
+  tasks: Question[],
+  options: DocumentOptions,
+  title: string
+): Promise<Blob> {
+  const paragraphs: Paragraph[] = [
+    new Paragraph({
+      text: title,
+      heading: HeadingLevel.TITLE,
+    }),
+  ];
+
+  for (let i = 0; i < tasks.length; i++) {
+    const task = tasks[i];
+    paragraphs.push(new Paragraph(`${i + 1}) ${toPlainText(task.text ?? '')}`));
+    paragraphs.push(new Paragraph(''));
+  }
+
+  if (options.includeSolutions || options.includeAnswers) {
+    paragraphs.push(
+      new Paragraph({
+        text: 'Solutions and Answers',
+        heading: HeadingLevel.HEADING_1,
+      })
+    );
+
+    for (let i = 0; i < tasks.length; i++) {
+      const task = tasks[i];
+      paragraphs.push(
+        new Paragraph({
+          text: `Task ${i + 1}`,
+          heading: HeadingLevel.HEADING_2,
+        })
+      );
+
+      if (options.includeSolutions && task.solution) {
+        paragraphs.push(new Paragraph(`Solution: ${toPlainText(task.solution)}`));
+      }
+
+      if (options.includeAnswers && task.answer) {
+        paragraphs.push(new Paragraph(`Answer: ${toPlainText(task.answer)}`));
+      }
+
+      paragraphs.push(new Paragraph(''));
+    }
+  }
+
+  const doc = new Document({
+    sections: [
+      {
+        properties: {},
+        children: paragraphs,
+      },
+    ],
+  });
+
+  return Packer.toBlob(doc);
+}
+
 function bufferToArrayBuffer(buf: any): ArrayBuffer {
   const ab = new ArrayBuffer(buf.byteLength);
   const view = new Uint8Array(ab);
@@ -439,8 +507,8 @@ function bufferToArrayBuffer(buf: any): ArrayBuffer {
 }
 
 /**
- * Универсальная функция: в браузере пошлёт POST /api/export с format:'docx' и получит blob;
- * на сервере (isBrowser===false) выполнит локальную генерацию через Pandoc (как раньше).
+ * Ð£Ð½Ð¸Ð²ÐµÑ€ÑÐ°Ð»ÑŒÐ½Ð°Ñ Ñ„ÑƒÐ½ÐºÑ†Ð¸Ñ: Ð² Ð±Ñ€Ð°ÑƒÐ·ÐµÑ€Ðµ Ð¿Ð¾ÑˆÐ»Ñ‘Ñ‚ POST /api/export Ñ format:'docx' Ð¸ Ð¿Ð¾Ð»ÑƒÑ‡Ð¸Ñ‚ blob;
+ * Ð½Ð° ÑÐµÑ€Ð²ÐµÑ€Ðµ (isBrowser===false) Ð²Ñ‹Ð¿Ð¾Ð»Ð½Ð¸Ñ‚ Ð»Ð¾ÐºÐ°Ð»ÑŒÐ½ÑƒÑŽ Ð³ÐµÐ½ÐµÑ€Ð°Ñ†Ð¸ÑŽ Ñ‡ÐµÑ€ÐµÐ· Pandoc (ÐºÐ°Ðº Ñ€Ð°Ð½ÑŒÑˆÐµ).
  */
 export async function generateDOCXWithPandoc(
   tasks: Question[],
@@ -448,28 +516,28 @@ export async function generateDOCXWithPandoc(
   title = 'Task Sheet'
 ): Promise<Blob> {
   if (isBrowser) {
-    // Отправляем на серверный endpoint (валидный для того server, который мы создавали)
     const payload = { tasks, options, title, format: 'docx' };
-    const resp = await fetch('/api/export', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      // credentials: 'same-origin' // при необходимости включите
-    });
+    try {
+      const resp = await fetch('/api/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
 
-    if (!resp.ok) {
+      if (resp.ok) {
+        return await resp.blob();
+      }
+
       const txt = await resp.text().catch(() => '');
-      throw new Error(`Export failed: ${resp.status} ${resp.statusText} ${txt}`);
+      console.warn('Server export unavailable (' + resp.status + '). Falling back to browser DOCX generation. ' + txt);
+      return await generateDOCXInBrowser(tasks, options, title);
+    } catch (error) {
+      console.warn('Server export request failed. Falling back to browser DOCX generation.', error);
+      return await generateDOCXInBrowser(tasks, options, title);
     }
-
-    const blob = await resp.blob();
-    // тип должен быть set сервером; если нет — force:
-    // return new Blob([blob], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
-    return blob;
   }
-
-  // ----------------- РАНЬШЕШНЯЯ СЕРВЕРНАЯ ЛОГИКА (Node) -----------------
-  // Если мы вызваны из Node (например, при серверной сборке), оставляем оригинальную реализацию
+  // ----------------- Ð ÐÐÐ¬Ð¨Ð•Ð¨ÐÐ¯Ð¯ Ð¡Ð•Ð Ð’Ð•Ð ÐÐÐ¯ Ð›ÐžÐ“Ð˜ÐšÐ (Node) -----------------
+  // Ð•ÑÐ»Ð¸ Ð¼Ñ‹ Ð²Ñ‹Ð·Ð²Ð°Ð½Ñ‹ Ð¸Ð· Node (Ð½Ð°Ð¿Ñ€Ð¸Ð¼ÐµÑ€, Ð¿Ñ€Ð¸ ÑÐµÑ€Ð²ÐµÑ€Ð½Ð¾Ð¹ ÑÐ±Ð¾Ñ€ÐºÐµ), Ð¾ÑÑ‚Ð°Ð²Ð»ÑÐµÐ¼ Ð¾Ñ€Ð¸Ð³Ð¸Ð½Ð°Ð»ÑŒÐ½ÑƒÑŽ Ñ€ÐµÐ°Ð»Ð¸Ð·Ð°Ñ†Ð¸ÑŽ
   const { execFile } = await import('node:child_process');
   const { promisify } = await import('node:util');
   const execFileAsync = promisify(execFile);
@@ -494,7 +562,7 @@ export async function generateDOCXWithPandoc(
       tmpMd,
       '-o',
       tmpDocx,
-      // '--reference-doc=reference.docx', // при желании можно добавить шаблон Word
+      // '--reference-doc=reference.docx', // Ð¿Ñ€Ð¸ Ð¶ÐµÐ»Ð°Ð½Ð¸Ð¸ Ð¼Ð¾Ð¶Ð½Ð¾ Ð´Ð¾Ð±Ð°Ð²Ð¸Ñ‚ÑŒ ÑˆÐ°Ð±Ð»Ð¾Ð½ Word
     ]);
 
     const buf = (await readFile(tmpDocx)) as unknown as Buffer;
@@ -513,7 +581,7 @@ export async function generateDOCXWithPandoc(
   }
 }
 
-// ---------- Универсальная загрузка из браузера ----------
+// ---------- Ð£Ð½Ð¸Ð²ÐµÑ€ÑÐ°Ð»ÑŒÐ½Ð°Ñ Ð·Ð°Ð³Ñ€ÑƒÐ·ÐºÐ° Ð¸Ð· Ð±Ñ€Ð°ÑƒÐ·ÐµÑ€Ð° ----------
 export async function downloadDocument(
   tasks: Question[],
   format: 'pdf' | 'docx' = 'pdf',
@@ -523,19 +591,19 @@ export async function downloadDocument(
   let blob: Blob;
 
   if (format === 'pdf') {
-    // PDF генерируется в браузере (текущая реализация использует KaTeX->PNG)
+    // PDF Ð³ÐµÐ½ÐµÑ€Ð¸Ñ€ÑƒÐµÑ‚ÑÑ Ð² Ð±Ñ€Ð°ÑƒÐ·ÐµÑ€Ðµ (Ñ‚ÐµÐºÑƒÑ‰Ð°Ñ Ñ€ÐµÐ°Ð»Ð¸Ð·Ð°Ñ†Ð¸Ñ Ð¸ÑÐ¿Ð¾Ð»ÑŒÐ·ÑƒÐµÑ‚ KaTeX->PNG)
     blob = await generatePDF(tasks, options, title);
   } else {
-    // DOCX: в браузере — вызываем серверный endpoint; в Node — локально через Pandoc
+    // DOCX: Ð² Ð±Ñ€Ð°ÑƒÐ·ÐµÑ€Ðµ â€” Ð²Ñ‹Ð·Ñ‹Ð²Ð°ÐµÐ¼ ÑÐµÑ€Ð²ÐµÑ€Ð½Ñ‹Ð¹ endpoint; Ð² Node â€” Ð»Ð¾ÐºÐ°Ð»ÑŒÐ½Ð¾ Ñ‡ÐµÑ€ÐµÐ· Pandoc
     blob = await generateDOCXWithPandoc(tasks, options, title);
   }
 
   if (!isBrowser) {
-    // На сервере мы не занимаемся скачиванием — можно вернуть blob или Buffer напрямую
+    // ÐÐ° ÑÐµÑ€Ð²ÐµÑ€Ðµ Ð¼Ñ‹ Ð½Ðµ Ð·Ð°Ð½Ð¸Ð¼Ð°ÐµÐ¼ÑÑ ÑÐºÐ°Ñ‡Ð¸Ð²Ð°Ð½Ð¸ÐµÐ¼ â€” Ð¼Ð¾Ð¶Ð½Ð¾ Ð²ÐµÑ€Ð½ÑƒÑ‚ÑŒ blob Ð¸Ð»Ð¸ Buffer Ð½Ð°Ð¿Ñ€ÑÐ¼ÑƒÑŽ
     return;
   }
 
-  // Браузер: скачать
+  // Ð‘Ñ€Ð°ÑƒÐ·ÐµÑ€: ÑÐºÐ°Ñ‡Ð°Ñ‚ÑŒ
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

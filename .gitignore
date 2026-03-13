@@ -39,3 +39,6 @@ Thumbs.db
 # Nested git metadata
 frontend/.git/
 backend/.git/
+
+# Vercel local metadata
+.vercel/
